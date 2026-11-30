@@ -1,0 +1,853 @@
+
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+
+  <title>CosmoView - Universo 360</title>
+
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: #02030b;
+      font-family: Arial, sans-serif;
+      touch-action: none;
+    }
+
+    #space {
+      position: fixed;
+      inset: 0;
+      overflow: hidden;
+    }
+
+    canvas {
+      display: block;
+    }
+
+    .planet-label {
+      color: white;
+      font-size: 13px;
+      font-weight: bold;
+      letter-spacing: 2px;
+      text-transform: uppercase;
+      white-space: nowrap;
+      text-shadow: 0 0 5px #000, 0 0 12px #000, 0 0 18px #8da8ff;
+      padding: 5px 10px;
+      border-radius: 20px;
+      background: rgba(5, 8, 22, 0.65);
+      border: 1px solid rgba(255,255,255,0.25);
+      backdrop-filter: blur(5px);
+    }
+
+    #top-info {
+      position: fixed;
+      top: 25px;
+      left: 0;
+      width: 100%;
+      text-align: center;
+      color: white;
+      pointer-events: none;
+      z-index: 5;
+    }
+
+    #top-info h1 {
+      font-size: 17px;
+      letter-spacing: 5px;
+      text-shadow: 0 0 15px #8196ff;
+    }
+
+    #top-info p {
+      margin-top: 7px;
+      color: rgba(255,255,255,0.65);
+      font-size: 10px;
+      letter-spacing: 2px;
+    }
+
+    #sensor-button {
+      position: fixed;
+      z-index: 10;
+      bottom: 28px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 13px 21px;
+      border-radius: 30px;
+      border: 1px solid rgba(180,190,255,0.5);
+      background: rgba(20,25,55,0.82);
+      color: white;
+      font-size: 11px;
+      letter-spacing: 1.5px;
+      white-space: nowrap;
+      backdrop-filter: blur(10px);
+    }
+
+    #loading {
+      position: fixed;
+      inset: 0;
+      z-index: 20;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      flex-direction: column;
+      gap: 15px;
+      color: white;
+      background: #02030b;
+      font-size: 13px;
+      letter-spacing: 2px;
+      text-align: center;
+      padding: 25px;
+    }
+
+    #loading-message {
+      max-width: 300px;
+      line-height: 1.6;
+    }
+
+    .loader {
+      width: 42px;
+      height: 42px;
+      border: 3px solid rgba(255,255,255,0.15);
+      border-top-color: #9d8cff;
+      border-radius: 50%;
+      animation: spin 1s linear infinite;
+    }
+
+    #retry-button {
+      display: none;
+      margin-top: 10px;
+      padding: 11px 20px;
+      border: 1px solid #9d8cff;
+      border-radius: 25px;
+      background: #252044;
+      color: white;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+  </style>
+
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.180.0/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.180.0/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+
+<body>
+
+  <div id="space"></div>
+
+  <div id="top-info">
+    <h1>COSMOVIEW</h1>
+    <p>EXPLORA EL UNIVERSO</p>
+  </div>
+
+  <button id="sensor-button">
+    ACTIVAR MOVIMIENTO DEL CELULAR
+  </button>
+
+  <div id="loading">
+    <div class="loader" id="loader"></div>
+    <span id="loading-message">PREPARANDO EL UNIVERSO...</span>
+    <button id="retry-button">RECARGAR ESCENARIO</button>
+  </div>
+
+  <script>
+    window.addEventListener('error', function(event) {
+      console.error('Error JavaScript:', event.message);
+    });
+
+    window.addEventListener('unhandledrejection', function(event) {
+      console.error('Error de carga:', event.reason);
+    });
+
+    document.getElementById('retry-button').addEventListener('click', function() {
+      location.reload();
+    });
+  </script>
+
+  <script type="module">
+
+    import * as THREE from 'three';
+    import {
+      CSS2DRenderer,
+      CSS2DObject
+    } from 'three/addons/renderers/CSS2DRenderer.js';
+
+    // =====================================
+    // ESCENA
+    // =====================================
+
+    const container = document.getElementById('space');
+
+    const scene = new THREE.Scene();
+
+    scene.background = new THREE.Color(0x02030b);
+
+    const camera = new THREE.PerspectiveCamera(
+      65,
+      window.innerWidth / window.innerHeight,
+      0.1,
+      1200
+    );
+
+    camera.position.set(0, 0, 0);
+
+    // =====================================
+    // RENDERIZADOR
+    // =====================================
+
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      powerPreference: 'high-performance'
+    });
+
+    renderer.setSize(window.innerWidth, window.innerHeight);
+
+    renderer.setPixelRatio(
+      Math.min(window.devicePixelRatio, 1.7)
+    );
+
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+    container.appendChild(renderer.domElement);
+
+    // =====================================
+    // NOMBRES DE LOS PLANETAS
+    // =====================================
+
+    const labelRenderer = new CSS2DRenderer();
+
+    labelRenderer.setSize(
+      window.innerWidth,
+      window.innerHeight
+    );
+
+    labelRenderer.domElement.style.position = 'absolute';
+    labelRenderer.domElement.style.top = '0';
+    labelRenderer.domElement.style.left = '0';
+    labelRenderer.domElement.style.pointerEvents = 'none';
+
+    container.appendChild(labelRenderer.domElement);
+
+    // =====================================
+    // ILUMINACIÓN
+    // =====================================
+
+    scene.add(
+      new THREE.AmbientLight(0xffffff, 1.5)
+    );
+
+    const sunLight = new THREE.PointLight(
+      0xffffff,
+      180,
+      350
+    );
+
+    sunLight.position.set(0, 0, -65);
+
+    scene.add(sunLight);
+
+    // =====================================
+    // TEXTURAS
+    // =====================================
+
+    const textureLoader = new THREE.TextureLoader();
+
+    textureLoader.setCrossOrigin('anonymous');
+
+    const textureBase =
+      'https://cdn.solarsystemscope.com/textures/download/';
+
+    function loadTexture(file) {
+
+      const texture = textureLoader.load(
+        textureBase + file,
+
+        function() {
+          console.log('Textura cargada:', file);
+        },
+
+        undefined,
+
+        function(error) {
+          console.error('Error al cargar textura:', file, error);
+        }
+      );
+
+      texture.colorSpace = THREE.SRGBColorSpace;
+
+      return texture;
+    }
+
+    // =====================================
+    // ESTRELLAS
+    // =====================================
+
+    function createStars() {
+
+      const geometry = new THREE.BufferGeometry();
+
+      const positions = [];
+
+      for (let i = 0; i < 6500; i++) {
+
+        const radius = 450;
+
+        const x = (Math.random() - 0.5) * radius * 2;
+        const y = (Math.random() - 0.5) * radius * 2;
+        const z = (Math.random() - 0.5) * radius * 2;
+
+        positions.push(x, y, z);
+      }
+
+      geometry.setAttribute(
+        'position',
+        new THREE.Float32BufferAttribute(positions, 3)
+      );
+
+      const material = new THREE.PointsMaterial({
+        color: 0xffffff,
+        size: 0.75,
+        transparent: true,
+        opacity: 0.9,
+        sizeAttenuation: true
+      });
+
+      const stars = new THREE.Points(
+        geometry,
+        material
+      );
+
+      scene.add(stars);
+    }
+
+    createStars();
+
+    // =====================================
+    // NEBULOSA
+    // =====================================
+
+    const skyTexture = loadTexture(
+      '2k_stars_milky_way.jpg'
+    );
+
+    const sky = new THREE.Mesh(
+      new THREE.SphereGeometry(800, 48, 32),
+
+      new THREE.MeshBasicMaterial({
+        map: skyTexture,
+        side: THREE.BackSide
+      })
+    );
+
+    scene.add(sky);
+
+    // =====================================
+    // INFORMACIÓN DE LOS PLANETAS
+    // =====================================
+
+    const planets = [
+
+      {
+        name: 'Mercurio',
+        texture: '2k_mercury.jpg',
+        size: 1.2,
+        position: [-12, 5, -29],
+        speed: 0.12
+      },
+
+      {
+        name: 'Venus',
+        texture: '2k_venus_surface.jpg',
+        size: 1.8,
+        position: [13, -4, -30],
+        speed: 0.08
+      },
+
+      {
+        name: 'Tierra',
+        texture: '2k_earth_daymap.jpg',
+        size: 2.1,
+        position: [0, 3, -23],
+        speed: 0.18,
+        clouds: true
+      },
+
+      {
+        name: 'Marte',
+        texture: '2k_mars.jpg',
+        size: 1.6,
+        position: [21, 8, -12],
+        speed: 0.15
+      },
+
+      {
+        name: 'Júpiter',
+        texture: '2k_jupiter.jpg',
+        size: 4.1,
+        position: [-26, 7, -17],
+        speed: 0.3
+      },
+
+      {
+        name: 'Saturno',
+        texture: '2k_saturn.jpg',
+        size: 3.5,
+        position: [7, -9, 24],
+        speed: 0.25,
+        rings: true
+      },
+
+      {
+        name: 'Urano',
+        texture: '2k_uranus.jpg',
+        size: 2.7,
+        position: [-20, -8, 17],
+        speed: 0.2,
+        uranusRings: true
+      },
+
+      {
+        name: 'Neptuno',
+        texture: '2k_neptune.jpg',
+        size: 2.6,
+        position: [26, 3, 15],
+        speed: 0.2
+      }
+
+    ];
+
+    const animatedObjects = [];
+
+    // =====================================
+    // CREAR PLANETAS
+    // =====================================
+
+    function createPlanet(data) {
+
+      const group = new THREE.Group();
+
+      group.position.set(
+        data.position[0],
+        data.position[1],
+        data.position[2]
+      );
+
+      const texture = loadTexture(data.texture);
+
+      // MATERIAL SIN DEPENDENCIA DE ILUMINACIÓN
+
+      const material = new THREE.MeshBasicMaterial({
+        map: texture,
+        color: 0xffffff
+      });
+
+      const sphere = new THREE.Mesh(
+        new THREE.SphereGeometry(
+          data.size,
+          64,
+          48
+        ),
+        material
+      );
+
+      group.add(sphere);
+
+      // NUBES DE LA TIERRA
+
+      if (data.clouds) {
+
+        const cloudsTexture = loadTexture(
+          '2k_earth_clouds.jpg'
+        );
+
+        const clouds = new THREE.Mesh(
+          new THREE.SphereGeometry(
+            data.size * 1.012,
+            64,
+            48
+          ),
+
+          new THREE.MeshBasicMaterial({
+            map: cloudsTexture,
+            transparent: true,
+            opacity: 0.45,
+            depthWrite: false
+          })
+        );
+
+        group.add(clouds);
+
+        animatedObjects.push({
+          object: clouds,
+          speed: data.speed * 1.25
+        });
+      }
+
+      // ANILLOS DE SATURNO
+
+      if (data.rings) {
+
+        const ringTexture = loadTexture(
+          '2k_saturn_ring_alpha.png'
+        );
+
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(
+            data.size * 1.35,
+            data.size * 2.25,
+            128
+          ),
+
+          new THREE.MeshBasicMaterial({
+            map: ringTexture,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.95,
+            depthWrite: false
+          })
+        );
+
+        ring.rotation.x = -Math.PI / 2.35;
+
+        group.add(ring);
+      }
+
+      // ANILLOS DE URANO
+
+      if (data.uranusRings) {
+
+        const ring = new THREE.Mesh(
+          new THREE.RingGeometry(
+            data.size * 1.45,
+            data.size * 1.8,
+            96
+          ),
+
+          new THREE.MeshBasicMaterial({
+            color: 0x8ddde0,
+            side: THREE.DoubleSide,
+            transparent: true,
+            opacity: 0.4
+          })
+        );
+
+        ring.rotation.x = -Math.PI / 2.2;
+
+        group.add(ring);
+      }
+
+      // ETIQUETA
+
+      const label = document.createElement('div');
+
+      label.className = 'planet-label';
+
+      label.textContent = data.name;
+
+      const labelObject = new CSS2DObject(label);
+
+      labelObject.position.set(
+        0,
+        data.size + 1.2,
+        0
+      );
+
+      group.add(labelObject);
+
+      scene.add(group);
+
+      animatedObjects.push({
+        object: sphere,
+        speed: data.speed
+      });
+
+    }
+
+    planets.forEach(createPlanet);
+
+    // =====================================
+    // SOL
+    // =====================================
+
+    const sunTexture = loadTexture('2k_sun.jpg');
+
+    const sun = new THREE.Mesh(
+      new THREE.SphereGeometry(6, 64, 48),
+
+      new THREE.MeshBasicMaterial({
+        map: sunTexture
+      })
+    );
+
+    sun.position.set(0, 0, -65);
+
+    scene.add(sun);
+
+    // RESPLANDOR
+
+    const glow = new THREE.Mesh(
+      new THREE.SphereGeometry(7.2, 48, 32),
+
+      new THREE.MeshBasicMaterial({
+        color: 0xff9d36,
+        transparent: true,
+        opacity: 0.16,
+        side: THREE.BackSide,
+        blending: THREE.AdditiveBlending,
+        depthWrite: false
+      })
+    );
+
+    glow.position.copy(sun.position);
+
+    scene.add(glow);
+
+    // =====================================
+    // SENSOR DEL CELULAR
+    // =====================================
+
+    const deviceQuaternion = new THREE.Quaternion();
+    const correctionQuaternion = new THREE.Quaternion();
+    const screenQuaternion = new THREE.Quaternion();
+
+    const euler = new THREE.Euler();
+
+    const screenAxis = new THREE.Vector3(0, 0, 1);
+    const correctionAxis = new THREE.Vector3(1, 0, 0);
+
+    let sensorActive = false;
+
+    function handleOrientation(event) {
+
+      if (
+        event.alpha === null ||
+        event.beta === null ||
+        event.gamma === null
+      ) {
+        return;
+      }
+
+      sensorActive = true;
+
+      euler.set(
+        THREE.MathUtils.degToRad(event.beta),
+        THREE.MathUtils.degToRad(event.alpha),
+        -THREE.MathUtils.degToRad(event.gamma),
+        'YXZ'
+      );
+
+      deviceQuaternion.setFromEuler(euler);
+
+      correctionQuaternion.setFromAxisAngle(
+        correctionAxis,
+        -Math.PI / 2
+      );
+
+      const angle =
+        (screen.orientation && screen.orientation.angle) || 0;
+
+      screenQuaternion.setFromAxisAngle(
+        screenAxis,
+        -THREE.MathUtils.degToRad(angle)
+      );
+
+      deviceQuaternion
+        .multiply(correctionQuaternion)
+        .multiply(screenQuaternion);
+
+      camera.quaternion.copy(deviceQuaternion);
+    }
+
+    // ACTIVAR MOVIMIENTO
+
+    document.getElementById('sensor-button').addEventListener(
+      'click',
+      async () => {
+
+        try {
+
+          if (
+            typeof DeviceOrientationEvent !== 'undefined' &&
+            typeof DeviceOrientationEvent.requestPermission === 'function'
+          ) {
+
+            const permission =
+              await DeviceOrientationEvent.requestPermission();
+
+            if (permission !== 'granted') {
+
+              alert('Necesitas permitir el movimiento del dispositivo.');
+
+              return;
+            }
+          }
+
+          window.addEventListener(
+            'deviceorientation',
+            handleOrientation,
+            true
+          );
+
+          document.getElementById(
+            'sensor-button'
+          ).style.display = 'none';
+
+        } catch (error) {
+
+          console.error(
+            'Error al activar sensores:',
+            error
+          );
+
+          alert('No fue posible activar el movimiento del celular.');
+        }
+      }
+    );
+
+    // =====================================
+    // MOVIMIENTO CON EL DEDO
+    // =====================================
+
+    let dragging = false;
+
+    let previousX = 0;
+    let previousY = 0;
+
+    let manualYaw = 0;
+    let manualPitch = 0;
+
+    renderer.domElement.addEventListener(
+      'pointerdown',
+      (event) => {
+
+        if (sensorActive) return;
+
+        dragging = true;
+
+        previousX = event.clientX;
+        previousY = event.clientY;
+      }
+    );
+
+    window.addEventListener('pointerup', () => {
+      dragging = false;
+    });
+
+    window.addEventListener(
+      'pointermove',
+      (event) => {
+
+        if (!dragging || sensorActive) return;
+
+        const deltaX = event.clientX - previousX;
+        const deltaY = event.clientY - previousY;
+
+        previousX = event.clientX;
+        previousY = event.clientY;
+
+        manualYaw -= deltaX * 0.004;
+        manualPitch -= deltaY * 0.004;
+
+        manualPitch = THREE.MathUtils.clamp(
+          manualPitch,
+          -Math.PI / 2,
+          Math.PI / 2
+        );
+
+        camera.rotation.order = 'YXZ';
+
+        camera.rotation.y = manualYaw;
+        camera.rotation.x = manualPitch;
+      }
+    );
+
+    // =====================================
+    // ANIMACIÓN
+    // =====================================
+
+    const clock = new THREE.Clock();
+
+    function animate() {
+
+      requestAnimationFrame(animate);
+
+      const delta = clock.getDelta();
+
+      animatedObjects.forEach((item) => {
+
+        item.object.rotation.y +=
+          item.speed * delta;
+
+      });
+
+      sun.rotation.y += 0.025 * delta;
+
+      renderer.render(scene, camera);
+
+      labelRenderer.render(scene, camera);
+    }
+
+    animate();
+
+    // =====================================
+    // AJUSTAR PANTALLA
+    // =====================================
+
+    window.addEventListener('resize', () => {
+
+      camera.aspect =
+        window.innerWidth / window.innerHeight;
+
+      camera.updateProjectionMatrix();
+
+      renderer.setSize(
+        window.innerWidth,
+        window.innerHeight
+      );
+
+      labelRenderer.setSize(
+        window.innerWidth,
+        window.innerHeight
+      );
+
+    });
+
+    // =====================================
+    // FINALIZAR CARGA
+    // =====================================
+
+    setTimeout(() => {
+
+      const loading = document.getElementById('loading');
+
+      if (loading.style.display !== 'none') {
+
+        loading.style.opacity = '0';
+
+        setTimeout(() => {
+          loading.style.display = 'none';
+        }, 850);
+
+      }
+
+    }, 5000);
+
+  </script>
+
+</body>
+</html>
