@@ -3,9 +3,7 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport"
-        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
-
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
   <title>CosmoView - Universo 360</title>
 
   <style>
@@ -30,23 +28,28 @@
       overflow: hidden;
     }
 
-    canvas {
+    #space canvas {
+      position: absolute;
+      inset: 0;
       display: block;
     }
 
     .planet-label {
       color: white;
-      font-size: 13px;
+      font-size: 12px;
       font-weight: bold;
       letter-spacing: 2px;
       text-transform: uppercase;
       white-space: nowrap;
-      text-shadow: 0 0 5px #000, 0 0 12px #000, 0 0 18px #8da8ff;
-      padding: 5px 10px;
+      text-align: center;
+      text-shadow: 0 0 8px #000, 0 0 15px #8196ff;
+      padding: 6px 12px;
       border-radius: 20px;
-      background: rgba(5, 8, 22, 0.65);
-      border: 1px solid rgba(255,255,255,0.25);
-      backdrop-filter: blur(5px);
+      background: rgba(5, 8, 22, 0.88);
+      border: 1px solid rgba(180, 190, 255, 0.55);
+      box-shadow: 0 0 12px rgba(100, 120, 255, 0.2);
+      pointer-events: none;
+      transform: translateY(-50%);
     }
 
     #top-info {
@@ -73,21 +76,56 @@
       letter-spacing: 2px;
     }
 
-    #sensor-button {
+    #sensor-button,
+    #vr-button {
       position: fixed;
       z-index: 10;
-      bottom: 28px;
-      left: 50%;
-      transform: translateX(-50%);
-      padding: 13px 21px;
+      padding: 13px 18px;
       border-radius: 30px;
       border: 1px solid rgba(180,190,255,0.5);
-      background: rgba(20,25,55,0.82);
+      background: rgba(20,25,55,0.92);
       color: white;
-      font-size: 11px;
-      letter-spacing: 1.5px;
+      font-size: 10px;
+      letter-spacing: 1.2px;
       white-space: nowrap;
-      backdrop-filter: blur(10px);
+    }
+
+    #sensor-button {
+      bottom: 82px;
+      left: 50%;
+      transform: translateX(-50%);
+    }
+
+    #vr-button {
+      bottom: 25px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: rgba(55, 38, 105, 0.95);
+      border-color: rgba(180,160,255,0.75);
+    }
+
+    #vr-button:active,
+    #sensor-button:active {
+      background: rgba(100,80,170,0.95);
+    }
+
+    body.vr-mode #top-info,
+    body.vr-mode #sensor-button,
+    body.vr-mode #credits {
+      display: none !important;
+    }
+
+    body.vr-mode #vr-button {
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      padding: 9px 15px;
+      font-size: 10px;
+      background: rgba(30,20,65,0.92);
+    }
+
+    body.vr-mode .planet-label {
+      display: none !important;
     }
 
     #loading {
@@ -105,6 +143,7 @@
       letter-spacing: 2px;
       text-align: center;
       padding: 25px;
+      transition: opacity 0.8s ease;
     }
 
     #loading-message {
@@ -131,6 +170,16 @@
       color: white;
     }
 
+    #credits {
+      position: fixed;
+      bottom: 8px;
+      right: 10px;
+      z-index: 5;
+      color: rgba(255,255,255,0.4);
+      font-size: 8px;
+      pointer-events: none;
+    }
+
     @keyframes spin {
       to { transform: rotate(360deg); }
     }
@@ -147,7 +196,6 @@
 </head>
 
 <body>
-
   <div id="space"></div>
 
   <div id="top-info">
@@ -159,52 +207,96 @@
     ACTIVAR MOVIMIENTO DEL CELULAR
   </button>
 
+  <button id="vr-button">
+    ACTIVAR MODO VR
+  </button>
+
+  <div id="credits">
+    Texturas: Solar System Scope - CC BY 4.0
+  </div>
+
   <div id="loading">
-    <div class="loader" id="loader"></div>
+    <div class="loader"></div>
     <span id="loading-message">PREPARANDO EL UNIVERSO...</span>
     <button id="retry-button">RECARGAR ESCENARIO</button>
   </div>
 
   <script>
-    window.addEventListener('error', function(event) {
-      console.error('Error JavaScript:', event.message);
+    // =====================================
+    // DIAGNÓSTICO DE ERRORES
+    // =====================================
+
+    const originalConsoleError = console.error.bind(console);
+
+    console.error = (...args) => {
+      const detalles = args.map((valor) => {
+        if (valor instanceof DOMException) {
+          return `DOMException: ${valor.name} - ${valor.message} - Código: ${valor.code}`;
+        }
+
+        if (valor instanceof Error) {
+          return `${valor.name}: ${valor.message}\n${valor.stack || ''}`;
+        }
+
+        if (valor && typeof valor === 'object') {
+          try {
+            return JSON.stringify(valor);
+          } catch (_) {
+            return String(valor);
+          }
+        }
+
+        return String(valor);
+      });
+
+      originalConsoleError(...detalles);
+    };
+
+    window.addEventListener('error', (event) => {
+      console.error(
+        'COSMOVIEW ERROR GLOBAL:',
+        event.message,
+        event.filename,
+        event.lineno,
+        event.error || ''
+      );
     });
 
-    window.addEventListener('unhandledrejection', function(event) {
-      console.error('Error de carga:', event.reason);
+    window.addEventListener('unhandledrejection', (event) => {
+      console.error('COSMOVIEW PROMISE ERROR:', event.reason);
     });
 
-    document.getElementById('retry-button').addEventListener('click', function() {
+    document.getElementById('retry-button').addEventListener('click', () => {
       location.reload();
     });
   </script>
 
   <script type="module">
-
     import * as THREE from 'three';
+
     import {
       CSS2DRenderer,
       CSS2DObject
     } from 'three/addons/renderers/CSS2DRenderer.js';
 
     // =====================================
-    // ESCENA
+    // ESCENA Y CÁMARA
     // =====================================
 
     const container = document.getElementById('space');
 
     const scene = new THREE.Scene();
-
     scene.background = new THREE.Color(0x02030b);
 
     const camera = new THREE.PerspectiveCamera(
-      65,
+      75,
       window.innerWidth / window.innerHeight,
       0.1,
-      1200
+      1500
     );
 
     camera.position.set(0, 0, 0);
+    camera.lookAt(0, 0, -1);
 
     // =====================================
     // RENDERIZADOR
@@ -216,30 +308,46 @@
     });
 
     renderer.setSize(window.innerWidth, window.innerHeight);
-
-    renderer.setPixelRatio(
-      Math.min(window.devicePixelRatio, 1.7)
-    );
-
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     renderer.outputColorSpace = THREE.SRGBColorSpace;
 
     container.appendChild(renderer.domElement);
 
+    let vrMode = false;
+
+    const gl = renderer.getContext();
+
+    console.log('COSMOVIEW WEBGL:', {
+      version: gl.getParameter(gl.VERSION),
+      renderer: gl.getParameter(gl.RENDERER),
+      vendor: gl.getParameter(gl.VENDOR),
+      maxTextureSize: gl.getParameter(gl.MAX_TEXTURE_SIZE),
+      maxTextureUnits: gl.getParameter(gl.MAX_TEXTURE_IMAGE_UNITS)
+    });
+
+    renderer.domElement.addEventListener('webglcontextlost', (event) => {
+      event.preventDefault();
+      console.error('COSMOVIEW: SE PERDIÓ EL CONTEXTO WEBGL');
+    });
+
+    renderer.domElement.addEventListener('webglcontextrestored', () => {
+      console.log('COSMOVIEW: CONTEXTO WEBGL RESTAURADO');
+    });
+
     // =====================================
-    // NOMBRES DE LOS PLANETAS
+    // ETIQUETAS
     // =====================================
 
     const labelRenderer = new CSS2DRenderer();
 
-    labelRenderer.setSize(
-      window.innerWidth,
-      window.innerHeight
-    );
-
+    labelRenderer.setSize(window.innerWidth, window.innerHeight);
     labelRenderer.domElement.style.position = 'absolute';
     labelRenderer.domElement.style.top = '0';
     labelRenderer.domElement.style.left = '0';
+    labelRenderer.domElement.style.width = '100%';
+    labelRenderer.domElement.style.height = '100%';
     labelRenderer.domElement.style.pointerEvents = 'none';
+    labelRenderer.domElement.style.zIndex = '2';
 
     container.appendChild(labelRenderer.domElement);
 
@@ -247,50 +355,151 @@
     // ILUMINACIÓN
     // =====================================
 
-    scene.add(
-      new THREE.AmbientLight(0xffffff, 1.5)
-    );
+    scene.add(new THREE.AmbientLight(0xffffff, 1.2));
 
-    const sunLight = new THREE.PointLight(
-      0xffffff,
-      180,
-      350
-    );
-
-    sunLight.position.set(0, 0, -65);
-
+    const sunLight = new THREE.PointLight(0xffffff, 100, 350);
+    sunLight.position.set(0, 0, 0);
     scene.add(sunLight);
 
     // =====================================
-    // TEXTURAS
+    // CARGA DE TEXTURAS DESDE FLUTTER
     // =====================================
 
-    const textureLoader = new THREE.TextureLoader();
+    const loadedTextures = [];
+    const failedTextures = [];
+    const texturePromises = [];
 
-    textureLoader.setCrossOrigin('anonymous');
+    const pendingTextures = {};
+    const receivedTextures = {};
 
-    const textureBase =
-      'https://cdn.solarsystemscope.com/textures/download/';
+    let flutterTexturesFinished = false;
 
-    function loadTexture(file) {
+    window.cosmoReceiveTexture = function(file, dataUrl) {
+      console.log('COSMOVIEW: Imagen recibida:', file);
 
-      const texture = textureLoader.load(
-        textureBase + file,
+      receivedTextures[file] = dataUrl;
 
-        function() {
-          console.log('Textura cargada:', file);
-        },
+      if (pendingTextures[file]) {
+        pendingTextures[file](dataUrl);
+        delete pendingTextures[file];
+      }
+    };
 
-        undefined,
+    window.cosmoTextureError = function(file, error) {
+      console.error('COSMOVIEW: Flutter no pudo leer:', file, error);
 
-        function(error) {
-          console.error('Error al cargar textura:', file, error);
+      if (pendingTextures[file]) {
+        pendingTextures[file](null);
+        delete pendingTextures[file];
+      }
+    };
+
+    window.cosmoTexturesFinished = function() {
+      flutterTexturesFinished = true;
+      console.log('COSMOVIEW: Flutter terminó de enviar las imágenes.');
+    };
+
+    function waitForTexture(file) {
+      return new Promise((resolve) => {
+        if (receivedTextures[file]) {
+          resolve(receivedTextures[file]);
+          return;
         }
+
+        if (flutterTexturesFinished) {
+          resolve(null);
+          return;
+        }
+
+        pendingTextures[file] = resolve;
+      });
+    }
+
+    function loadLocalTexture(file, name, onLoaded, isColor = true) {
+      return new Promise(async (resolve) => {
+        try {
+          console.log('COSMOVIEW: Esperando imagen de Flutter:', name);
+
+          const dataUrl = await waitForTexture(file);
+
+          if (!dataUrl) {
+            failedTextures.push(file);
+            console.error('COSMOVIEW: No se recibió la imagen:', file);
+            resolve(false);
+            return;
+          }
+
+          const image = new Image();
+
+          image.onload = function() {
+            try {
+              console.log(
+                'COSMOVIEW: Imagen decodificada:',
+                name,
+                image.naturalWidth,
+                image.naturalHeight
+              );
+
+              const texture = new THREE.Texture(image);
+
+              texture.colorSpace = isColor
+                ? THREE.SRGBColorSpace
+                : THREE.NoColorSpace;
+
+              texture.needsUpdate = true;
+
+              if (onLoaded) {
+                onLoaded(texture);
+              }
+
+              loadedTextures.push(file);
+
+              console.log('COSMOVIEW: TEXTURA PREPARADA:', name);
+
+              resolve(true);
+            } catch (error) {
+              failedTextures.push(file);
+              console.error('COSMOVIEW: ERROR PREPARANDO:', name, error);
+              resolve(false);
+            }
+          };
+
+          image.onerror = function() {
+            failedTextures.push(file);
+            console.error('COSMOVIEW: ERROR DECODIFICANDO:', name);
+            resolve(false);
+          };
+
+          image.src = dataUrl;
+
+        } catch (error) {
+          failedTextures.push(file);
+          console.error('COSMOVIEW: ERROR CARGANDO:', name, error);
+          resolve(false);
+        }
+      });
+    }
+
+    function registerTexture(file, name, callback, isColor = true) {
+      texturePromises.push(
+        loadLocalTexture(file, name, callback, isColor)
       );
+    }
 
-      texture.colorSpace = THREE.SRGBColorSpace;
+    // =====================================
+    // FUNCIÓN PARA CREAR ETIQUETAS
+    // =====================================
 
-      return texture;
+    function createLabel(name, height) {
+      const label = document.createElement('div');
+
+      label.className = 'planet-label';
+      label.textContent = name;
+
+      const labelObject = new CSS2DObject(label);
+      labelObject.position.set(0, height, 0);
+
+      return labelObject;
     }
 
     // =====================================
@@ -298,13 +507,10 @@
     // =====================================
 
     function createStars() {
-
       const geometry = new THREE.BufferGeometry();
-
       const positions = [];
 
       for (let i = 0; i < 6500; i++) {
-
         const radius = 450;
 
         const x = (Math.random() - 0.5) * radius * 2;
@@ -321,176 +527,188 @@
 
       const material = new THREE.PointsMaterial({
         color: 0xffffff,
-        size: 0.75,
+        size: 0.8,
         transparent: true,
         opacity: 0.9,
         sizeAttenuation: true
       });
 
-      const stars = new THREE.Points(
-        geometry,
-        material
-      );
-
-      scene.add(stars);
+      scene.add(new THREE.Points(geometry, material));
     }
 
     createStars();
 
     // =====================================
-    // NEBULOSA
+    // FONDO ESPACIAL
     // =====================================
 
-    const skyTexture = loadTexture(
-      '2k_stars_milky_way.jpg'
-    );
+    const skyMaterial = new THREE.MeshBasicMaterial({
+      color: 0x10142b,
+      side: THREE.BackSide
+    });
 
     const sky = new THREE.Mesh(
       new THREE.SphereGeometry(800, 48, 32),
-
-      new THREE.MeshBasicMaterial({
-        map: skyTexture,
-        side: THREE.BackSide
-      })
+      skyMaterial
     );
 
     scene.add(sky);
 
+    registerTexture(
+      '2k_stars_milky_way.jpg',
+      'Fondo espacial',
+      (texture) => {
+        skyMaterial.map = texture;
+        skyMaterial.color.set(0xffffff);
+        skyMaterial.needsUpdate = true;
+      }
+    );
+
     // =====================================
-    // INFORMACIÓN DE LOS PLANETAS
+    // DISTRIBUCIÓN 360°
     // =====================================
+
+    function getSpherePosition(index, total, radius) {
+      const goldenAngle = Math.PI * (3 - Math.sqrt(5));
+
+      const y = 1 - (index / (total - 1)) * 2;
+      const horizontalRadius = Math.sqrt(1 - y * y);
+      const angle = goldenAngle * index;
+
+      const x = Math.cos(angle) * horizontalRadius;
+      const z = Math.sin(angle) * horizontalRadius;
+
+      return new THREE.Vector3(
+        x * radius,
+        y * radius,
+        z * radius
+      );
+    }
+
+    // =====================================
+    // PLANETAS
+    // =====================================
+
+    const PLANET_SCALE = 1.2;
 
     const planets = [
-
       {
         name: 'Mercurio',
         texture: '2k_mercury.jpg',
-        size: 1.2,
-        position: [-12, 5, -29],
+        color: 0x9b8b7a,
+        size: 1.35,
         speed: 0.12
       },
-
       {
         name: 'Venus',
         texture: '2k_venus_surface.jpg',
-        size: 1.8,
-        position: [13, -4, -30],
+        color: 0xd9a66f,
+        size: 1.7,
         speed: 0.08
       },
-
       {
         name: 'Tierra',
         texture: '2k_earth_daymap.jpg',
-        size: 2.1,
-        position: [0, 3, -23],
+        color: 0x287bd1,
+        size: 2.2,
         speed: 0.18,
         clouds: true
       },
-
       {
         name: 'Marte',
         texture: '2k_mars.jpg',
+        color: 0xb65c3a,
         size: 1.6,
-        position: [21, 8, -12],
         speed: 0.15
       },
-
       {
         name: 'Júpiter',
         texture: '2k_jupiter.jpg',
-        size: 4.1,
-        position: [-26, 7, -17],
+        color: 0xc69b70,
+        size: 3.4,
         speed: 0.3
       },
-
       {
         name: 'Saturno',
         texture: '2k_saturn.jpg',
-        size: 3.5,
-        position: [7, -9, 24],
+        color: 0xd5bd8d,
+        size: 3,
         speed: 0.25,
         rings: true
       },
-
       {
         name: 'Urano',
         texture: '2k_uranus.jpg',
-        size: 2.7,
-        position: [-20, -8, 17],
+        color: 0x75c9d3,
+        size: 2.4,
         speed: 0.2,
         uranusRings: true
       },
-
       {
         name: 'Neptuno',
         texture: '2k_neptune.jpg',
-        size: 2.6,
-        position: [26, 3, 15],
+        color: 0x3159c9,
+        size: 2.4,
         speed: 0.2
       }
-
     ];
 
     const animatedObjects = [];
 
-    // =====================================
-    // CREAR PLANETAS
-    // =====================================
-
-    function createPlanet(data) {
-
+    function createPlanet(data, index) {
       const group = new THREE.Group();
 
-      group.position.set(
-        data.position[0],
-        data.position[1],
-        data.position[2]
-      );
+      const position = getSpherePosition(index, 10, 29);
+      group.position.copy(position);
 
-      const texture = loadTexture(data.texture);
-
-      // MATERIAL SIN DEPENDENCIA DE ILUMINACIÓN
+      const finalSize = data.size * PLANET_SCALE;
 
       const material = new THREE.MeshBasicMaterial({
-        map: texture,
-        color: 0xffffff
+        color: data.color
       });
 
       const sphere = new THREE.Mesh(
-        new THREE.SphereGeometry(
-          data.size,
-          64,
-          48
-        ),
+        new THREE.SphereGeometry(finalSize, 64, 48),
         material
       );
 
       group.add(sphere);
 
+      registerTexture(
+        data.texture,
+        data.name,
+        (texture) => {
+          material.map = texture;
+          material.color.set(0xffffff);
+          material.needsUpdate = true;
+        }
+      );
+
       // NUBES DE LA TIERRA
 
       if (data.clouds) {
-
-        const cloudsTexture = loadTexture(
-          '2k_earth_clouds.jpg'
-        );
+        const cloudsMaterial = new THREE.MeshBasicMaterial({
+          color: 0xffffff,
+          transparent: true,
+          opacity: 0.55,
+          depthWrite: false
+        });
 
         const clouds = new THREE.Mesh(
-          new THREE.SphereGeometry(
-            data.size * 1.012,
-            64,
-            48
-          ),
-
-          new THREE.MeshBasicMaterial({
-            map: cloudsTexture,
-            transparent: true,
-            opacity: 0.45,
-            depthWrite: false
-          })
+          new THREE.SphereGeometry(finalSize * 1.018, 64, 48),
+          cloudsMaterial
         );
 
         group.add(clouds);
+
+        registerTexture(
+          '2k_earth_clouds.jpg',
+          'Nubes de la Tierra',
+          (texture) => {
+            cloudsMaterial.map = texture;
+            cloudsMaterial.needsUpdate = true;
+          }
+        );
 
         animatedObjects.push({
           object: clouds,
@@ -501,73 +719,63 @@
       // ANILLOS DE SATURNO
 
       if (data.rings) {
-
-        const ringTexture = loadTexture(
-          '2k_saturn_ring_alpha.png'
-        );
+        const ringMaterial = new THREE.MeshBasicMaterial({
+          color: 0xc9b58c,
+          side: THREE.DoubleSide,
+          transparent: true,
+          opacity: 0.95,
+          depthWrite: false
+        });
 
         const ring = new THREE.Mesh(
           new THREE.RingGeometry(
-            data.size * 1.35,
-            data.size * 2.25,
+            data.size * 1.35 * PLANET_SCALE,
+            data.size * 2.25 * PLANET_SCALE,
             128
           ),
-
-          new THREE.MeshBasicMaterial({
-            map: ringTexture,
-            side: THREE.DoubleSide,
-            transparent: true,
-            opacity: 0.95,
-            depthWrite: false
-          })
+          ringMaterial
         );
 
         ring.rotation.x = -Math.PI / 2.35;
-
         group.add(ring);
+
+        registerTexture(
+          '2k_saturn_ring_alpha.png',
+          'Anillos de Saturno',
+          (texture) => {
+            ringMaterial.alphaMap = texture;
+            ringMaterial.needsUpdate = true;
+          },
+          false
+        );
       }
 
       // ANILLOS DE URANO
 
       if (data.uranusRings) {
-
         const ring = new THREE.Mesh(
           new THREE.RingGeometry(
-            data.size * 1.45,
-            data.size * 1.8,
+            data.size * 1.45 * PLANET_SCALE,
+            data.size * 1.8 * PLANET_SCALE,
             96
           ),
-
           new THREE.MeshBasicMaterial({
             color: 0x8ddde0,
             side: THREE.DoubleSide,
             transparent: true,
-            opacity: 0.4
+            opacity: 0.45,
+            depthWrite: false
           })
         );
 
         ring.rotation.x = -Math.PI / 2.2;
-
         group.add(ring);
       }
 
-      // ETIQUETA
+      // ETIQUETA ARRIBA DEL PLANETA
 
-      const label = document.createElement('div');
-
-      label.className = 'planet-label';
-
-      label.textContent = data.name;
-
-      const labelObject = new CSS2DObject(label);
-
-      labelObject.position.set(
-        0,
-        data.size + 1.2,
-        0
-      );
-
-      group.add(labelObject);
+      const label = createLabel(data.name, finalSize + 1.8);
+      group.add(label);
 
       scene.add(group);
 
@@ -576,33 +784,99 @@
         speed: data.speed
       });
 
+      console.log(
+        'PLANETA CREADO:',
+        data.name,
+        'Tamaño:',
+        finalSize,
+        'Posición:',
+        position.x.toFixed(1),
+        position.y.toFixed(1),
+        position.z.toFixed(1)
+      );
     }
 
-    planets.forEach(createPlanet);
+    planets.forEach((planet, index) => {
+      createPlanet(planet, index);
+    });
+
+    // =====================================
+    // LUNA
+    // =====================================
+
+    const moonGroup = new THREE.Group();
+
+    moonGroup.position.copy(getSpherePosition(8, 10, 27));
+
+    const MOON_SIZE = 1.5;
+
+    const moonMaterial = new THREE.MeshBasicMaterial({
+      color: 0xc9c9c9
+    });
+
+    const moon = new THREE.Mesh(
+      new THREE.SphereGeometry(MOON_SIZE, 64, 48),
+      moonMaterial
+    );
+
+    moonGroup.add(moon);
+    scene.add(moonGroup);
+
+    registerTexture(
+      '2k_moon.jpg',
+      'Luna',
+      (texture) => {
+        moonMaterial.map = texture;
+        moonMaterial.color.set(0xffffff);
+        moonMaterial.needsUpdate = true;
+      }
+    );
+
+    const moonLabel = createLabel('Luna', MOON_SIZE + 1.5);
+    moonGroup.add(moonLabel);
+
+    animatedObjects.push({
+      object: moon,
+      speed: 0.08
+    });
 
     // =====================================
     // SOL
     // =====================================
 
-    const sunTexture = loadTexture('2k_sun.jpg');
+    const SUN_SIZE = 4.2 * PLANET_SCALE;
+
+    const sunGroup = new THREE.Group();
+
+    sunGroup.position.copy(getSpherePosition(9, 10, 29));
+
+    const sunMaterial = new THREE.MeshBasicMaterial({
+      color: 0xffa52f
+    });
 
     const sun = new THREE.Mesh(
-      new THREE.SphereGeometry(6, 64, 48),
-
-      new THREE.MeshBasicMaterial({
-        map: sunTexture
-      })
+      new THREE.SphereGeometry(SUN_SIZE, 64, 48),
+      sunMaterial
     );
 
-    sun.position.set(0, 0, -65);
+    sunGroup.add(sun);
+    scene.add(sunGroup);
 
-    scene.add(sun);
+    registerTexture(
+      '2k_sun.jpg',
+      'Sol',
+      (texture) => {
+        sunMaterial.map = texture;
+        sunMaterial.color.set(0xffffff);
+        sunMaterial.needsUpdate = true;
+      }
+    );
 
-    // RESPLANDOR
+    const sunLabel = createLabel('Sol', SUN_SIZE + 2);
+    sunGroup.add(sunLabel);
 
     const glow = new THREE.Mesh(
-      new THREE.SphereGeometry(7.2, 48, 32),
-
+      new THREE.SphereGeometry(SUN_SIZE * 1.26, 48, 32),
       new THREE.MeshBasicMaterial({
         color: 0xff9d36,
         transparent: true,
@@ -613,9 +887,7 @@
       })
     );
 
-    glow.position.copy(sun.position);
-
-    scene.add(glow);
+    sunGroup.add(glow);
 
     // =====================================
     // SENSOR DEL CELULAR
@@ -631,9 +903,9 @@
     const correctionAxis = new THREE.Vector3(1, 0, 0);
 
     let sensorActive = false;
+    let sensorListening = false;
 
     function handleOrientation(event) {
-
       if (
         event.alpha === null ||
         event.beta === null ||
@@ -670,54 +942,224 @@
         .multiply(correctionQuaternion)
         .multiply(screenQuaternion);
 
+      // La cámara principal recibe la orientación del celular.
       camera.quaternion.copy(deviceQuaternion);
+      camera.updateMatrixWorld(true);
     }
 
-    // ACTIVAR MOVIMIENTO
+    // ACTIVAR SENSORES UNA SOLA VEZ
+
+    async function activateSensors() {
+      try {
+        if (sensorListening) {
+          return true;
+        }
+
+        if (
+          typeof DeviceOrientationEvent !== 'undefined' &&
+          typeof DeviceOrientationEvent.requestPermission === 'function'
+        ) {
+          const permission =
+            await DeviceOrientationEvent.requestPermission();
+
+          if (permission !== 'granted') {
+            alert('Necesitas permitir el movimiento del dispositivo.');
+            return false;
+          }
+        }
+
+        window.addEventListener(
+          'deviceorientation',
+          handleOrientation,
+          true
+        );
+
+        sensorListening = true;
+
+        document.getElementById('sensor-button').style.display = 'none';
+
+        console.log('COSMOVIEW: Sensores activados.');
+
+        return true;
+
+      } catch (error) {
+        console.error('Error al activar sensores:', error);
+        alert('No fue posible activar el movimiento del celular.');
+        return false;
+      }
+    }
 
     document.getElementById('sensor-button').addEventListener(
       'click',
-      async () => {
+      activateSensors
+    );
 
-        try {
+    // =====================================
+    // MODO VR: DOS VISTAS PARA LOS LENTES
+    // =====================================
 
-          if (
-            typeof DeviceOrientationEvent !== 'undefined' &&
-            typeof DeviceOrientationEvent.requestPermission === 'function'
-          ) {
+    const vrButton = document.getElementById('vr-button');
 
-            const permission =
-              await DeviceOrientationEvent.requestPermission();
+    const stereoCamera = new THREE.StereoCamera();
+    stereoCamera.eyeSep = 0.064;
 
-            if (permission !== 'granted') {
+    function getVRViewport() {
+      const width = window.innerWidth;
+      const height = window.innerHeight;
 
-              alert('Necesitas permitir el movimiento del dispositivo.');
+      const squareSize = Math.min(height, width / 2);
 
-              return;
-            }
-          }
+      const totalWidth = squareSize * 2;
+      const startX = (width - totalWidth) / 2;
+      const startY = (height - squareSize) / 2;
 
-          window.addEventListener(
-            'deviceorientation',
-            handleOrientation,
-            true
+      return {
+        size: squareSize,
+        left: startX,
+        right: startX + squareSize,
+        top: startY
+      };
+    }
+
+    function renderVR() {
+      const width = window.innerWidth;
+      const height = window.innerHeight;
+
+      const viewport = getVRViewport();
+
+      // Cada ojo utiliza una proporción cuadrada.
+      camera.aspect = 1;
+      camera.updateProjectionMatrix();
+
+      // IMPORTANTE:
+      // Actualizar la matriz de la cámara principal ANTES
+      // de calcular las cámaras estereoscópicas.
+      // Esto permite que ambas vistas reciban el movimiento
+      // del giroscopio del teléfono.
+      camera.updateMatrixWorld(true);
+
+      // Actualizar orientación y posición de ambos ojos.
+      stereoCamera.update(camera);
+
+      renderer.setScissorTest(false);
+      renderer.setViewport(0, 0, width, height);
+      renderer.clear();
+
+      renderer.setScissorTest(true);
+
+      // VISTA DEL OJO IZQUIERDO
+
+      renderer.setViewport(
+        viewport.left,
+        viewport.top,
+        viewport.size,
+        viewport.size
+      );
+
+      renderer.setScissor(
+        viewport.left,
+        viewport.top,
+        viewport.size,
+        viewport.size
+      );
+
+      renderer.render(scene, stereoCamera.cameraL);
+
+      // VISTA DEL OJO DERECHO
+
+      renderer.setViewport(
+        viewport.right,
+        viewport.top,
+        viewport.size,
+        viewport.size
+      );
+
+      renderer.setScissor(
+        viewport.right,
+        viewport.top,
+        viewport.size,
+        viewport.size
+      );
+
+      renderer.render(scene, stereoCamera.cameraR);
+
+      renderer.setScissorTest(false);
+    }
+
+    // =====================================
+    // CAMBIAR ENTRE MODO CELULAR Y VR
+    // =====================================
+
+    async function enterVRMode() {
+      // Activar sensores si todavía no están activos.
+      if (!sensorListening) {
+        const activated = await activateSensors();
+
+        if (!activated) {
+          console.warn(
+            'COSMOVIEW: No se pudo activar el sensor. El modo VR se abrirá sin movimiento.'
           );
-
-          document.getElementById(
-            'sensor-button'
-          ).style.display = 'none';
-
-        } catch (error) {
-
-          console.error(
-            'Error al activar sensores:',
-            error
-          );
-
-          alert('No fue posible activar el movimiento del celular.');
         }
       }
-    );
+
+      vrMode = true;
+
+      document.body.classList.add('vr-mode');
+
+      // Ocultar etiquetas porque CSS2D no es estereoscópico.
+      labelRenderer.domElement.style.display = 'none';
+
+      vrButton.textContent = 'SALIR DEL MODO VR';
+
+      // Intentar poner el celular en horizontal.
+      try {
+        if (screen.orientation && screen.orientation.lock) {
+          await screen.orientation.lock('landscape');
+        }
+      } catch (error) {
+        console.log(
+          'COSMOVIEW: No fue posible bloquear la orientación. Gira el celular manualmente.',
+          error
+        );
+      }
+
+      resizeScene();
+
+      console.log('COSMOVIEW: MODO VR ACTIVADO');
+    }
+
+    async function exitVRMode() {
+      vrMode = false;
+
+      document.body.classList.remove('vr-mode');
+
+      labelRenderer.domElement.style.display = 'block';
+
+      vrButton.textContent = 'ACTIVAR MODO VR';
+
+      try {
+        if (screen.orientation && screen.orientation.unlock) {
+          screen.orientation.unlock();
+        }
+      } catch (error) {
+        console.log(
+          'COSMOVIEW: No se pudo desbloquear la orientación.',
+          error
+        );
+      }
+
+      resizeScene();
+
+      console.log('COSMOVIEW: MODO CELULAR ACTIVADO');
+    }
+
+    vrButton.addEventListener('click', async () => {
+      if (vrMode) {
+        await exitVRMode();
+      } else {
+        await enterVRMode();
+      }
+    });
 
     // =====================================
     // MOVIMIENTO CON EL DEDO
@@ -731,50 +1173,43 @@
     let manualYaw = 0;
     let manualPitch = 0;
 
-    renderer.domElement.addEventListener(
-      'pointerdown',
-      (event) => {
+    renderer.domElement.addEventListener('pointerdown', (event) => {
+      if (sensorActive || vrMode) return;
 
-        if (sensorActive) return;
+      dragging = true;
 
-        dragging = true;
-
-        previousX = event.clientX;
-        previousY = event.clientY;
-      }
-    );
+      previousX = event.clientX;
+      previousY = event.clientY;
+    });
 
     window.addEventListener('pointerup', () => {
       dragging = false;
     });
 
-    window.addEventListener(
-      'pointermove',
-      (event) => {
+    window.addEventListener('pointermove', (event) => {
+      if (!dragging || sensorActive || vrMode) return;
 
-        if (!dragging || sensorActive) return;
+      const deltaX = event.clientX - previousX;
+      const deltaY = event.clientY - previousY;
 
-        const deltaX = event.clientX - previousX;
-        const deltaY = event.clientY - previousY;
+      previousX = event.clientX;
+      previousY = event.clientY;
 
-        previousX = event.clientX;
-        previousY = event.clientY;
+      manualYaw -= deltaX * 0.004;
+      manualPitch -= deltaY * 0.004;
 
-        manualYaw -= deltaX * 0.004;
-        manualPitch -= deltaY * 0.004;
+      manualPitch = THREE.MathUtils.clamp(
+        manualPitch,
+        -Math.PI / 2,
+        Math.PI / 2
+      );
 
-        manualPitch = THREE.MathUtils.clamp(
-          manualPitch,
-          -Math.PI / 2,
-          Math.PI / 2
-        );
+      camera.rotation.order = 'YXZ';
+      camera.rotation.y = manualYaw;
+      camera.rotation.x = manualPitch;
 
-        camera.rotation.order = 'YXZ';
-
-        camera.rotation.y = manualYaw;
-        camera.rotation.x = manualPitch;
-      }
-    );
+      camera.updateMatrixWorld(true);
+    });
 
     // =====================================
     // ANIMACIÓN
@@ -783,23 +1218,31 @@
     const clock = new THREE.Clock();
 
     function animate() {
-
       requestAnimationFrame(animate);
 
       const delta = clock.getDelta();
 
       animatedObjects.forEach((item) => {
-
-        item.object.rotation.y +=
-          item.speed * delta;
-
+        item.object.rotation.y += item.speed * delta;
       });
 
       sun.rotation.y += 0.025 * delta;
 
-      renderer.render(scene, camera);
+      if (vrMode) {
+        renderVR();
+      } else {
+        renderer.setScissorTest(false);
 
-      labelRenderer.render(scene, camera);
+        renderer.setViewport(
+          0,
+          0,
+          window.innerWidth,
+          window.innerHeight
+        );
+
+        renderer.render(scene, camera);
+        labelRenderer.render(scene, camera);
+      }
     }
 
     animate();
@@ -808,46 +1251,86 @@
     // AJUSTAR PANTALLA
     // =====================================
 
-    window.addEventListener('resize', () => {
+    function resizeScene() {
+      const width = window.innerWidth;
+      const height = window.innerHeight;
 
-      camera.aspect =
-        window.innerWidth / window.innerHeight;
+      renderer.setScissorTest(false);
+
+      renderer.setSize(width, height);
+
+      labelRenderer.setSize(width, height);
+
+      if (vrMode) {
+        camera.aspect = 1;
+      } else {
+        camera.aspect = width / height;
+      }
 
       camera.updateProjectionMatrix();
+      camera.updateMatrixWorld(true);
 
-      renderer.setSize(
-        window.innerWidth,
-        window.innerHeight
+      renderer.setViewport(0, 0, width, height);
+
+      console.log(
+        'COSMOVIEW: Pantalla ajustada:',
+        width,
+        height,
+        'VR:',
+        vrMode
       );
+    }
 
-      labelRenderer.setSize(
-        window.innerWidth,
-        window.innerHeight
-      );
+    window.addEventListener('resize', resizeScene);
 
+    window.addEventListener('orientationchange', () => {
+      setTimeout(resizeScene, 250);
+      setTimeout(resizeScene, 700);
     });
 
     // =====================================
     // FINALIZAR CARGA
     // =====================================
 
-    setTimeout(() => {
-
+    Promise.all(texturePromises).then(() => {
       const loading = document.getElementById('loading');
+      const message = document.getElementById('loading-message');
+      const retryButton = document.getElementById('retry-button');
 
-      if (loading.style.display !== 'none') {
+      console.log('TEXTURAS CARGADAS:', loadedTextures);
+      console.log('TEXTURAS CON ERROR:', failedTextures);
 
-        loading.style.opacity = '0';
+      if (failedTextures.length > 0) {
+        message.textContent =
+          'Se cargaron ' + loadedTextures.length +
+          ' de ' + texturePromises.length +
+          ' texturas. Revisa la consola para ver los errores.';
+
+        retryButton.style.display = 'block';
+
+        document.querySelector('.loader').style.display = 'none';
 
         setTimeout(() => {
-          loading.style.display = 'none';
-        }, 850);
+          loading.style.opacity = '0';
 
+          setTimeout(() => {
+            loading.style.display = 'none';
+          }, 850);
+        }, 2500);
+
+      } else {
+        message.textContent = 'UNIVERSO LISTO';
+
+        setTimeout(() => {
+          loading.style.opacity = '0';
+
+          setTimeout(() => {
+            loading.style.display = 'none';
+          }, 850);
+
+        }, 700);
       }
-
-    }, 5000);
-
+    });
   </script>
-
 </body>
 </html>
